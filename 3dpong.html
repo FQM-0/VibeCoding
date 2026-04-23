@@ -184,70 +184,116 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
     <script>
-        // Game variables
-        let scene, camera, renderer, controls;
-        let paddle1, paddle2, ball;
-        let gameMode = '';
-        let gameRunning = false;
-        let animationId;
-        let particles = [];
+        // Game configuration constants
+        const CONFIG = {
+            WINNING_SCORE: 10,
+            PADDLE: {
+                WIDTH: 2,
+                HEIGHT: 0.6,
+                DEPTH: 0.8,
+                SPEED: 0.5
+            },
+            BALL: {
+                RADIUS: 0.4,
+                INITIAL_SPEED: 0.3,
+                MAX_SPEED: 0.6,
+                SPEED_INCREMENT: 0.02
+            },
+            TABLE: {
+                WIDTH: 30,
+                HEIGHT: 20
+            },
+            AI: {
+                SPEED: 0.35,
+                REACTION_ZONE: 2,
+                RETURN_SPEED_FACTOR: 0.5
+            },
+            PARTICLES: {
+                COUNT: 20,
+                GRAVITY: 0.01,
+                LIFETIME_DECAY: 0.02
+            }
+        };
 
-        // Game settings
-        const WINNING_SCORE = 10;
-        const PADDLE_WIDTH = 2;
-        const PADDLE_HEIGHT = 0.6;
-        const PADDLE_DEPTH = 0.8;
-        const BALL_RADIUS = 0.4;
-        const TABLE_WIDTH = 30;
-        const TABLE_HEIGHT = 20;
+        // Game state management
+        const gameState = {
+            scene: null,
+            camera: null,
+            renderer: null,
+            controls: null,
+            paddle1: null,
+            paddle2: null,
+            ball: null,
+            ballLight: null,
+            gameMode: '',
+            gameRunning: false,
+            animationId: null,
+            particles: [],
+            score1: 0,
+            score2: 0,
+            ballVelocity: { x: 0, z: 0 },
+            currentSpeed: CONFIG.BALL.INITIAL_SPEED,
+            keys: {},
+            isInitialized: false
+        };
 
-        // Player scores
-        let score1 = 0;
-        let score2 = 0;
-
-        // Ball properties
-        let ballVelocity = { x: 0, z: 0 };
-        const INITIAL_SPEED = 0.3;
-        let currentSpeed = INITIAL_SPEED;
-
-        // Initialize Three.js
+        // Initialize Three.js scene
         function init() {
-            // Create scene
-            scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x1a1a2e);
-            scene.fog = new THREE.Fog(0x1a1a2e, 30, 60);
+            if (gameState.isInitialized) return;
 
-            // Create camera with better angle for 3D view
-            camera = new THREE.PerspectiveCamera(
+            createScene();
+            setupLighting();
+            createTable();
+            createPaddles();
+            createBall();
+            setupEventListeners();
+            
+            gameState.isInitialized = true;
+        }
+
+        function createScene() {
+            // Create scene with fog for depth
+            gameState.scene = new THREE.Scene();
+            gameState.scene.background = new THREE.Color(0x1a1a2e);
+            gameState.scene.fog = new THREE.Fog(0x1a1a2e, 30, 60);
+
+            // Setup camera
+            gameState.camera = new THREE.PerspectiveCamera(
                 75,
                 window.innerWidth / window.innerHeight,
                 0.1,
                 1000
             );
-            camera.position.set(15, 18, 22);
-            camera.lookAt(0, 0, 0);
+            gameState.camera.position.set(15, 18, 22);
+            gameState.camera.lookAt(0, 0, 0);
 
-            // Create renderer
-            renderer = new THREE.WebGLRenderer({ antialias: true });
-            renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.shadowMap.enabled = true;
-            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-            document.body.appendChild(renderer.domElement);
+            // Setup renderer with shadow support
+            gameState.renderer = new THREE.WebGLRenderer({ antialias: true });
+            gameState.renderer.setSize(window.innerWidth, window.innerHeight);
+            gameState.renderer.shadowMap.enabled = true;
+            gameState.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.body.appendChild(gameState.renderer.domElement);
 
-            // Add OrbitControls for mouse interaction
-            controls = new THREE.OrbitControls(camera, renderer.domElement);
-            controls.enableDamping = true;
-            controls.dampingFactor = 0.05;
-            controls.minDistance = 10;
-            controls.maxDistance = 60;
-            controls.maxPolarAngle = Math.PI / 2.2; // Prevent going below the table
-            controls.autoRotate = false;
-            controls.enabled = true;
+            // Add OrbitControls
+            gameState.controls = new THREE.OrbitControls(gameState.camera, gameState.renderer.domElement);
+            Object.assign(gameState.controls, {
+                enableDamping: true,
+                dampingFactor: 0.05,
+                minDistance: 10,
+                maxDistance: 60,
+                maxPolarAngle: Math.PI / 2.2,
+                autoRotate: false,
+                enabled: true
+            });
+        }
 
-            // Add lighting
-            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
-            scene.add(ambientLight);
+        function setupLighting() {
+            const { scene } = gameState;
 
+            // Ambient light
+            scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+
+            // Main directional light with shadows
             const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
             directionalLight.position.set(10, 20, 10);
             directionalLight.castShadow = true;
@@ -255,7 +301,7 @@
             directionalLight.shadow.mapSize.height = 2048;
             scene.add(directionalLight);
 
-            // Add point lights for visual effect
+            // Colored point lights for atmosphere
             const pointLight1 = new THREE.PointLight(0x667eea, 0.5, 50);
             pointLight1.position.set(-15, 5, 0);
             scene.add(pointLight1);
@@ -263,23 +309,14 @@
             const pointLight2 = new THREE.PointLight(0x764ba2, 0.5, 50);
             pointLight2.position.set(15, 5, 0);
             scene.add(pointLight2);
-
-            // Create game table
-            createTable();
-
-            // Create paddles
-            createPaddles();
-
-            // Create ball
-            createBall();
-
-            // Handle window resize
-            window.addEventListener('resize', onWindowResize, false);
         }
 
         function createTable() {
-            // Main table surface with thickness
-            const tableGeometry = new THREE.BoxGeometry(TABLE_WIDTH, 0.5, TABLE_HEIGHT);
+            const { scene } = gameState;
+            const { WIDTH: tableWidth, HEIGHT: tableHeight } = CONFIG.TABLE;
+
+            // Main table surface
+            const tableGeometry = new THREE.BoxGeometry(tableWidth, 0.5, tableHeight);
             const tableMaterial = new THREE.MeshPhongMaterial({
                 color: 0x16213e,
                 shininess: 100,
@@ -290,47 +327,11 @@
             table.receiveShadow = true;
             scene.add(table);
 
-            // Table edges for 3D effect
-            const edgeThickness = 0.3;
-            const edgeHeight = 0.8;
-            
-            // Left edge
-            const leftEdgeGeo = new THREE.BoxGeometry(edgeThickness, edgeHeight, TABLE_HEIGHT);
-            const edgeMaterial = new THREE.MeshPhongMaterial({
-                color: 0x0f3460,
-                emissive: 0x0f3460,
-                emissiveIntensity: 0.2
-            });
-            const leftEdge = new THREE.Mesh(leftEdgeGeo, edgeMaterial);
-            leftEdge.position.set(-TABLE_WIDTH / 2 - edgeThickness / 2, edgeHeight / 2 - 0.25, 0);
-            leftEdge.castShadow = true;
-            leftEdge.receiveShadow = true;
-            scene.add(leftEdge);
+            // Table edges
+            createTableEdges(tableWidth, tableHeight);
 
-            // Right edge
-            const rightEdge = new THREE.Mesh(leftEdgeGeo, edgeMaterial);
-            rightEdge.position.set(TABLE_WIDTH / 2 + edgeThickness / 2, edgeHeight / 2 - 0.25, 0);
-            rightEdge.castShadow = true;
-            rightEdge.receiveShadow = true;
-            scene.add(rightEdge);
-
-            // Top edge
-            const topEdgeGeo = new THREE.BoxGeometry(TABLE_WIDTH + edgeThickness * 2, edgeHeight, edgeThickness);
-            const topEdge = new THREE.Mesh(topEdgeGeo, edgeMaterial);
-            topEdge.position.set(0, edgeHeight / 2 - 0.25, -TABLE_HEIGHT / 2 - edgeThickness / 2);
-            topEdge.castShadow = true;
-            topEdge.receiveShadow = true;
-            scene.add(topEdge);
-
-            // Bottom edge
-            const bottomEdge = new THREE.Mesh(topEdgeGeo, edgeMaterial);
-            bottomEdge.position.set(0, edgeHeight / 2 - 0.25, TABLE_HEIGHT / 2 + edgeThickness / 2);
-            bottomEdge.castShadow = true;
-            bottomEdge.receiveShadow = true;
-            scene.add(bottomEdge);
-
-            // Glowing border on top
-            const borderGeometry = new THREE.BoxGeometry(TABLE_WIDTH + 0.3, 0.1, TABLE_HEIGHT + 0.3);
+            // Glowing border
+            const borderGeometry = new THREE.BoxGeometry(tableWidth + 0.3, 0.1, tableHeight + 0.3);
             const borderMaterial = new THREE.MeshPhongMaterial({
                 color: 0x667eea,
                 emissive: 0x667eea,
@@ -342,8 +343,8 @@
             border.position.y = 0.3;
             scene.add(border);
 
-            // Center line (raised)
-            const lineGeometry = new THREE.BoxGeometry(0.3, 0.35, TABLE_HEIGHT);
+            // Center line
+            const lineGeometry = new THREE.BoxGeometry(0.3, 0.35, tableHeight);
             const lineMaterial = new THREE.MeshPhongMaterial({
                 color: 0xffffff,
                 emissive: 0xffffff,
@@ -354,17 +355,62 @@
             centerLine.castShadow = true;
             scene.add(centerLine);
 
-            // Add grid pattern on table surface for depth perception
-            const gridHelper = new THREE.GridHelper(TABLE_WIDTH, 30, 0x2a2a4e, 0x1a1a3e);
+            // Grid pattern
+            const gridHelper = new THREE.GridHelper(tableWidth, 30, 0x2a2a4e, 0x1a1a3e);
             gridHelper.position.y = 0.01;
             scene.add(gridHelper);
         }
 
-        function createPaddles() {
-            // Create 3D paddle with more depth and detail
-            const paddleGeometry = new THREE.BoxGeometry(PADDLE_WIDTH, PADDLE_HEIGHT * 2, PADDLE_DEPTH * 2);
+        function createTableEdges(width, height) {
+            const { scene } = gameState;
+            const edgeThickness = 0.3;
+            const edgeHeight = 0.8;
             
-            // Player 1 paddle (left side) - enhanced 3D look
+            const edgeGeometry = new THREE.BoxGeometry(edgeThickness, edgeHeight, height);
+            const edgeMaterial = new THREE.MeshPhongMaterial({
+                color: 0x0f3460,
+                emissive: 0x0f3460,
+                emissiveIntensity: 0.2
+            });
+
+            // Left edge
+            const leftEdge = new THREE.Mesh(edgeGeometry, edgeMaterial);
+            leftEdge.position.set(-width / 2 - edgeThickness / 2, edgeHeight / 2 - 0.25, 0);
+            leftEdge.castShadow = true;
+            leftEdge.receiveShadow = true;
+            scene.add(leftEdge);
+
+            // Right edge
+            const rightEdge = new THREE.Mesh(edgeGeometry, edgeMaterial);
+            rightEdge.position.set(width / 2 + edgeThickness / 2, edgeHeight / 2 - 0.25, 0);
+            rightEdge.castShadow = true;
+            rightEdge.receiveShadow = true;
+            scene.add(rightEdge);
+
+            // Top and bottom edges
+            const topEdgeGeometry = new THREE.BoxGeometry(width + edgeThickness * 2, edgeHeight, edgeThickness);
+            
+            const topEdge = new THREE.Mesh(topEdgeGeometry, edgeMaterial);
+            topEdge.position.set(0, edgeHeight / 2 - 0.25, -height / 2 - edgeThickness / 2);
+            topEdge.castShadow = true;
+            topEdge.receiveShadow = true;
+            scene.add(topEdge);
+
+            const bottomEdge = new THREE.Mesh(topEdgeGeometry, edgeMaterial);
+            bottomEdge.position.set(0, edgeHeight / 2 - 0.25, height / 2 + edgeThickness / 2);
+            bottomEdge.castShadow = true;
+            bottomEdge.receiveShadow = true;
+            scene.add(bottomEdge);
+        }
+
+        function createPaddles() {
+            const { scene } = gameState;
+            const { WIDTH, HEIGHT, DEPTH } = CONFIG.PADDLE;
+            const { WIDTH: tableWidth } = CONFIG.TABLE;
+
+            const paddleGeometry = new THREE.BoxGeometry(WIDTH, HEIGHT * 2, DEPTH * 2);
+            
+            // Player 1 paddle (left side)
             const paddle1Material = new THREE.MeshPhongMaterial({
                 color: 0x667eea,
                 emissive: 0x667eea,
@@ -372,23 +418,15 @@
                 shininess: 150,
                 specular: 0xffffff
             });
-            paddle1 = new THREE.Mesh(paddleGeometry, paddle1Material);
-            paddle1.position.set(-TABLE_WIDTH / 2 + 1.5, PADDLE_HEIGHT, 0);
-            paddle1.castShadow = true;
-            paddle1.receiveShadow = true;
-            scene.add(paddle1);
+            gameState.paddle1 = new THREE.Mesh(paddleGeometry, paddle1Material);
+            gameState.paddle1.position.set(-tableWidth / 2 + 1.5, HEIGHT, 0);
+            gameState.paddle1.castShadow = true;
+            gameState.paddle1.receiveShadow = true;
+            scene.add(gameState.paddle1);
 
-            // Add glowing edge to paddle 1
-            const edge1Geometry = new THREE.BoxGeometry(PADDLE_WIDTH + 0.1, PADDLE_HEIGHT * 2 + 0.1, PADDLE_DEPTH * 2 + 0.1);
-            const edge1Material = new THREE.MeshBasicMaterial({
-                color: 0x667eea,
-                transparent: true,
-                opacity: 0.3
-            });
-            const paddle1Edge = new THREE.Mesh(edge1Geometry, edge1Material);
-            paddle1.add(paddle1Edge);
+            addPaddleGlow(gameState.paddle1, 0x667eea);
 
-            // Player 2 paddle (right side) - enhanced 3D look
+            // Player 2 paddle (right side)
             const paddle2Material = new THREE.MeshPhongMaterial({
                 color: 0x764ba2,
                 emissive: 0x764ba2,
@@ -396,26 +434,33 @@
                 shininess: 150,
                 specular: 0xffffff
             });
-            paddle2 = new THREE.Mesh(paddleGeometry, paddle2Material);
-            paddle2.position.set(TABLE_WIDTH / 2 - 1.5, PADDLE_HEIGHT, 0);
-            paddle2.castShadow = true;
-            paddle2.receiveShadow = true;
-            scene.add(paddle2);
+            gameState.paddle2 = new THREE.Mesh(paddleGeometry, paddle2Material);
+            gameState.paddle2.position.set(tableWidth / 2 - 1.5, HEIGHT, 0);
+            gameState.paddle2.castShadow = true;
+            gameState.paddle2.receiveShadow = true;
+            scene.add(gameState.paddle2);
 
-            // Add glowing edge to paddle 2
-            const edge2Geometry = new THREE.BoxGeometry(PADDLE_WIDTH + 0.1, PADDLE_HEIGHT * 2 + 0.1, PADDLE_DEPTH * 2 + 0.1);
-            const edge2Material = new THREE.MeshBasicMaterial({
-                color: 0x764ba2,
+            addPaddleGlow(gameState.paddle2, 0x764ba2);
+        }
+
+        function addPaddleGlow(paddle, color) {
+            const { WIDTH, HEIGHT, DEPTH } = CONFIG.PADDLE;
+            const edgeGeometry = new THREE.BoxGeometry(WIDTH + 0.1, HEIGHT * 2 + 0.1, DEPTH * 2 + 0.1);
+            const edgeMaterial = new THREE.MeshBasicMaterial({
+                color: color,
                 transparent: true,
                 opacity: 0.3
             });
-            const paddle2Edge = new THREE.Mesh(edge2Geometry, edge2Material);
-            paddle2.add(paddle2Edge);
+            const paddleEdge = new THREE.Mesh(edgeGeometry, edgeMaterial);
+            paddle.add(paddleEdge);
         }
 
         function createBall() {
-            // Create main ball with 3D appearance
-            const ballGeometry = new THREE.SphereGeometry(BALL_RADIUS, 32, 32);
+            const { scene } = gameState;
+            const { RADIUS } = CONFIG.BALL;
+
+            // Main ball
+            const ballGeometry = new THREE.SphereGeometry(RADIUS, 32, 32);
             const ballMaterial = new THREE.MeshPhongMaterial({
                 color: 0xffffff,
                 emissive: 0xffffff,
@@ -423,51 +468,46 @@
                 shininess: 200,
                 specular: 0xffffff
             });
-            ball = new THREE.Mesh(ballGeometry, ballMaterial);
-            ball.position.set(0, BALL_RADIUS, 0);
-            ball.castShadow = true;
-            scene.add(ball);
+            gameState.ball = new THREE.Mesh(ballGeometry, ballMaterial);
+            gameState.ball.position.set(0, RADIUS, 0);
+            gameState.ball.castShadow = true;
+            scene.add(gameState.ball);
 
-            // Add inner core for depth
-            const coreGeometry = new THREE.SphereGeometry(BALL_RADIUS * 0.6, 16, 16);
+            // Inner core
+            const coreGeometry = new THREE.SphereGeometry(RADIUS * 0.6, 16, 16);
             const coreMaterial = new THREE.MeshBasicMaterial({
                 color: 0xffdd88,
                 transparent: true,
                 opacity: 0.5
             });
             const core = new THREE.Mesh(coreGeometry, coreMaterial);
-            ball.add(core);
+            gameState.ball.add(core);
 
-            // Add multiple glow layers for 3D effect
-            const glowLayer1 = new THREE.Mesh(
-                new THREE.SphereGeometry(BALL_RADIUS * 1.3, 32, 32),
+            // Glow layers
+            addGlowLayer(RADIUS * 1.3, 0xffffff, 0.2);
+            addGlowLayer(RADIUS * 1.6, 0x88ccff, 0.1);
+
+            // Dynamic light attached to ball
+            gameState.ballLight = new THREE.PointLight(0xffffff, 0.8, 10);
+            gameState.ball.add(gameState.ballLight);
+        }
+
+        function addGlowLayer(radius, color, opacity) {
+            const glowLayer = new THREE.Mesh(
+                new THREE.SphereGeometry(radius, 32, 32),
                 new THREE.MeshBasicMaterial({
-                    color: 0xffffff,
+                    color: color,
                     transparent: true,
-                    opacity: 0.2
+                    opacity: opacity
                 })
             );
-            ball.add(glowLayer1);
-
-            const glowLayer2 = new THREE.Mesh(
-                new THREE.SphereGeometry(BALL_RADIUS * 1.6, 32, 32),
-                new THREE.MeshBasicMaterial({
-                    color: 0x88ccff,
-                    transparent: true,
-                    opacity: 0.1
-                })
-            );
-            ball.add(glowLayer2);
-
-            // Add dynamic light to ball
-            const ballLight = new THREE.PointLight(0xffffff, 0.8, 10);
-            ballLight.position.set(0, 0, 0);
-            ball.add(ballLight);
+            gameState.ball.add(glowLayer);
         }
 
         function createParticleEffect(position, color) {
-            const particleCount = 20;
-            for (let i = 0; i < particleCount; i++) {
+            const { PARTICLES } = CONFIG;
+            
+            for (let i = 0; i < PARTICLES.COUNT; i++) {
                 const geometry = new THREE.SphereGeometry(0.1, 8, 8);
                 const material = new THREE.MeshBasicMaterial({
                     color: color,
@@ -484,172 +524,184 @@
                 };
                 particle.life = 1.0;
                 
-                scene.add(particle);
-                particles.push(particle);
+                gameState.scene.add(particle);
+                gameState.particles.push(particle);
             }
         }
 
         function updateParticles() {
-            for (let i = particles.length - 1; i >= 0; i--) {
-                const particle = particles[i];
+            const { GRAVITY, LIFETIME_DECAY } = CONFIG.PARTICLES;
+            
+            for (let i = gameState.particles.length - 1; i >= 0; i--) {
+                const particle = gameState.particles[i];
                 particle.position.x += particle.velocity.x;
                 particle.position.y += particle.velocity.y;
                 particle.position.z += particle.velocity.z;
-                particle.velocity.y -= 0.01; // gravity
-                particle.life -= 0.02;
+                particle.velocity.y -= GRAVITY;
+                particle.life -= LIFETIME_DECAY;
                 particle.material.opacity = particle.life;
                 
                 if (particle.life <= 0) {
-                    scene.remove(particle);
-                    particles.splice(i, 1);
+                    gameState.scene.remove(particle);
+                    gameState.particles.splice(i, 1);
                 }
             }
         }
 
         function resetBall() {
-            ball.position.set(0, BALL_RADIUS, 0);
-            currentSpeed = INITIAL_SPEED;
+            const { RADIUS, INITIAL_SPEED } = CONFIG.BALL;
+            const { WIDTH: tableWidth } = CONFIG.TABLE;
+            
+            gameState.ball.position.set(0, RADIUS, 0);
+            gameState.currentSpeed = INITIAL_SPEED;
             
             // Random direction
             const angle = (Math.random() - 0.5) * Math.PI / 3;
             const direction = Math.random() > 0.5 ? 1 : -1;
-            ballVelocity.x = direction * currentSpeed * Math.cos(angle);
-            ballVelocity.z = currentSpeed * Math.sin(angle);
+            gameState.ballVelocity.x = direction * INITIAL_SPEED * Math.cos(angle);
+            gameState.ballVelocity.z = INITIAL_SPEED * Math.sin(angle);
         }
 
         function handleInput() {
-            const paddleSpeed = 0.5;
-            const maxZ = TABLE_HEIGHT / 2 - PADDLE_DEPTH / 2;
+            const { PADDLE } = CONFIG;
+            const maxZ = CONFIG.TABLE.HEIGHT / 2 - PADDLE.DEPTH / 2;
 
             // Player 1 controls (W/S)
-            if (keys['w'] || keys['W']) {
-                paddle1.position.z -= paddleSpeed;
+            if (gameState.keys['w'] || gameState.keys['W']) {
+                gameState.paddle1.position.z -= PADDLE.SPEED;
             }
-            if (keys['s'] || keys['S']) {
-                paddle1.position.z += paddleSpeed;
+            if (gameState.keys['s'] || gameState.keys['S']) {
+                gameState.paddle1.position.z += PADDLE.SPEED;
             }
 
             // Clamp player 1 position
-            paddle1.position.z = Math.max(-maxZ, Math.min(maxZ, paddle1.position.z));
+            gameState.paddle1.position.z = clamp(gameState.paddle1.position.z, -maxZ, maxZ);
 
             // Player 2 controls or AI
-            if (gameMode === 'pvp') {
-                if (keys['ArrowUp']) {
-                    paddle2.position.z -= paddleSpeed;
+            if (gameState.gameMode === 'pvp') {
+                if (gameState.keys['ArrowUp']) {
+                    gameState.paddle2.position.z -= PADDLE.SPEED;
                 }
-                if (keys['ArrowDown']) {
-                    paddle2.position.z += paddleSpeed;
+                if (gameState.keys['ArrowDown']) {
+                    gameState.paddle2.position.z += PADDLE.SPEED;
                 }
             } else {
-                // AI control
                 aiControl();
             }
 
             // Clamp player 2 position
-            paddle2.position.z = Math.max(-maxZ, Math.min(maxZ, paddle2.position.z));
+            gameState.paddle2.position.z = clamp(gameState.paddle2.position.z, -maxZ, maxZ);
         }
 
         function aiControl() {
-            const paddleSpeed = 0.35;
-            const reactionZone = 2;
+            const { AI } = CONFIG;
+            const { ball, ballVelocity, paddle2 } = gameState;
             
             // Only react when ball is moving towards AI
             if (ballVelocity.x > 0) {
                 const diff = ball.position.z - paddle2.position.z;
                 
-                if (Math.abs(diff) > reactionZone) {
-                    if (diff > 0) {
-                        paddle2.position.z += paddleSpeed;
-                    } else {
-                        paddle2.position.z -= paddleSpeed;
-                    }
+                if (Math.abs(diff) > AI.REACTION_ZONE) {
+                    paddle2.position.z += Math.sign(diff) * AI.SPEED;
                 }
             } else {
                 // Return to center when ball is moving away
                 const diff = 0 - paddle2.position.z;
                 if (Math.abs(diff) > 1) {
-                    paddle2.position.z += Math.sign(diff) * paddleSpeed * 0.5;
+                    paddle2.position.z += Math.sign(diff) * AI.SPEED * AI.RETURN_SPEED_FACTOR;
                 }
             }
         }
 
         function updateBall() {
+            const { ball, ballVelocity } = gameState;
+            const { RADIUS, MAX_SPEED, SPEED_INCREMENT } = CONFIG.BALL;
+            const { WIDTH: tableWidth, HEIGHT: tableHeight } = CONFIG.TABLE;
+            const { WIDTH: paddleWidth, DEPTH: paddleDepth } = CONFIG.PADDLE;
+
+            // Update ball position
             ball.position.x += ballVelocity.x;
             ball.position.z += ballVelocity.z;
 
-            // Top and bottom wall collision
-            if (ball.position.z <= -TABLE_HEIGHT / 2 + BALL_RADIUS || 
-                ball.position.z >= TABLE_HEIGHT / 2 - BALL_RADIUS) {
-                ballVelocity.z = -ballVelocity.z;
-                ball.position.z = Math.sign(ball.position.z) * (TABLE_HEIGHT / 2 - BALL_RADIUS);
-                
-                // Wall hit particle effect
-                createParticleEffect(ball.position.clone(), 0x88ccff);
-            }
+            // Wall collision (top/bottom)
+            handleWallCollision(ball, ballVelocity, RADIUS, tableHeight);
 
-            // Paddle 1 collision
-            if (ball.position.x <= paddle1.position.x + PADDLE_WIDTH / 2 + BALL_RADIUS &&
-                ball.position.x >= paddle1.position.x - PADDLE_WIDTH / 2 - BALL_RADIUS &&
-                Math.abs(ball.position.z - paddle1.position.z) <= PADDLE_DEPTH + BALL_RADIUS &&
-                ball.position.y <= PADDLE_HEIGHT * 2 + BALL_RADIUS &&
-                ballVelocity.x < 0) {
-                
-                ballVelocity.x = Math.abs(ballVelocity.x);
-                
-                // Add angle based on hit position
-                const hitOffset = (ball.position.z - paddle1.position.z) / (PADDLE_DEPTH / 2);
-                ballVelocity.z = hitOffset * 0.3;
-                
-                // Increase speed
-                currentSpeed = Math.min(currentSpeed + 0.02, 0.6);
-                const speed = Math.sqrt(ballVelocity.x ** 2 + ballVelocity.z ** 2);
-                ballVelocity.x = (ballVelocity.x / speed) * currentSpeed;
-                ballVelocity.z = (ballVelocity.z / speed) * currentSpeed;
-                
-                // Particle effect
-                createParticleEffect(ball.position.clone(), 0x667eea);
-            }
-
-            // Paddle 2 collision
-            if (ball.position.x >= paddle2.position.x - PADDLE_WIDTH / 2 - BALL_RADIUS &&
-                ball.position.x <= paddle2.position.x + PADDLE_WIDTH / 2 + BALL_RADIUS &&
-                Math.abs(ball.position.z - paddle2.position.z) <= PADDLE_DEPTH + BALL_RADIUS &&
-                ball.position.y <= PADDLE_HEIGHT * 2 + BALL_RADIUS &&
-                ballVelocity.x > 0) {
-                
-                ballVelocity.x = -Math.abs(ballVelocity.x);
-                
-                // Add angle based on hit position
-                const hitOffset = (ball.position.z - paddle2.position.z) / (PADDLE_DEPTH / 2);
-                ballVelocity.z = hitOffset * 0.3;
-                
-                // Increase speed
-                currentSpeed = Math.min(currentSpeed + 0.02, 0.6);
-                const speed = Math.sqrt(ballVelocity.x ** 2 + ballVelocity.z ** 2);
-                ballVelocity.x = (ballVelocity.x / speed) * currentSpeed;
-                ballVelocity.z = (ballVelocity.z / speed) * currentSpeed;
-                
-                // Particle effect
-                createParticleEffect(ball.position.clone(), 0x764ba2);
-            }
+            // Paddle collisions
+            handlePaddleCollision(ball, ballVelocity, gameState.paddle1, -1, RADIUS, paddleWidth, paddleDepth);
+            handlePaddleCollision(ball, ballVelocity, gameState.paddle2, 1, RADIUS, paddleWidth, paddleDepth);
 
             // Scoring
-            if (ball.position.x < -TABLE_WIDTH / 2) {
-                score2++;
+            handleScoring(ball, RADIUS, tableWidth);
+        }
+
+        function handleWallCollision(ball, ballVelocity, radius, tableHeight) {
+            const boundary = tableHeight / 2 - radius;
+            
+            if (ball.position.z <= -boundary || ball.position.z >= boundary) {
+                ballVelocity.z = -ballVelocity.z;
+                ball.position.z = Math.sign(ball.position.z) * boundary;
+                createParticleEffect(ball.position.clone(), 0x88ccff);
+            }
+        }
+
+        function handlePaddleCollision(ball, ballVelocity, paddle, direction, radius, paddleWidth, paddleDepth) {
+            const { MAX_SPEED, SPEED_INCREMENT } = CONFIG.BALL;
+            const hitPosition = direction === -1 ? 
+                paddle.position.x + paddleWidth / 2 + radius :
+                paddle.position.x - paddleWidth / 2 - radius;
+            
+            const isApproaching = direction === -1 ? ballVelocity.x < 0 : ballVelocity.x > 0;
+            
+            if (Math.abs(ball.position.x - hitPosition) < radius + 0.1 &&
+                Math.abs(ball.position.z - paddle.position.z) <= paddleDepth + radius &&
+                ball.position.y <= CONFIG.PADDLE.HEIGHT * 2 + radius &&
+                isApproaching) {
+                
+                // Reverse direction
+                ballVelocity.x = direction * Math.abs(ballVelocity.x);
+                
+                // Add angle based on hit position
+                const hitOffset = (ball.position.z - paddle.position.z) / (paddleDepth / 2);
+                ballVelocity.z = hitOffset * 0.3;
+                
+                // Increase speed
+                gameState.currentSpeed = Math.min(gameState.currentSpeed + SPEED_INCREMENT, MAX_SPEED);
+                normalizeAndScaleVelocity(ballVelocity, gameState.currentSpeed);
+                
+                // Particle effect
+                const color = direction === -1 ? 0x667eea : 0x764ba2;
+                createParticleEffect(ball.position.clone(), color);
+            }
+        }
+
+        function normalizeAndScaleVelocity(velocity, targetSpeed) {
+            const currentSpeed = Math.sqrt(velocity.x ** 2 + velocity.z ** 2);
+            if (currentSpeed > 0) {
+                velocity.x = (velocity.x / currentSpeed) * targetSpeed;
+                velocity.z = (velocity.z / currentSpeed) * targetSpeed;
+            }
+        }
+
+        function handleScoring(ball, radius, tableWidth) {
+            const { WINNING_SCORE } = CONFIG;
+            const boundary = tableWidth / 2;
+
+            if (ball.position.x < -boundary) {
+                gameState.score2++;
                 updateScore();
                 createParticleEffect(ball.position.clone(), 0xff0000);
                 
-                if (score2 >= WINNING_SCORE) {
-                    endGame(gameMode === 'pvc' ? 'PC Wins!' : 'Player 2 Wins!');
+                if (gameState.score2 >= WINNING_SCORE) {
+                    endGame(gameState.gameMode === 'pvc' ? 'PC Wins!' : 'Player 2 Wins!');
                 } else {
                     resetBall();
                 }
-            } else if (ball.position.x > TABLE_WIDTH / 2) {
-                score1++;
+            } else if (ball.position.x > boundary) {
+                gameState.score1++;
                 updateScore();
                 createParticleEffect(ball.position.clone(), 0x00ff00);
                 
-                if (score1 >= WINNING_SCORE) {
+                if (gameState.score1 >= WINNING_SCORE) {
                     endGame('Player 1 Wins!');
                 } else {
                     resetBall();
@@ -657,96 +709,118 @@
             }
         }
 
+        function clamp(value, min, max) {
+            return Math.max(min, Math.min(max, value));
+        }
+
         function updateScore() {
-            document.getElementById('score1').textContent = score1;
-            document.getElementById('score2').textContent = score2;
+            document.getElementById('score1').textContent = gameState.score1;
+            document.getElementById('score2').textContent = gameState.score2;
         }
 
         function endGame(message) {
-            gameRunning = false;
-            cancelAnimationFrame(animationId);
+            gameState.gameRunning = false;
+            cancelAnimationFrame(gameState.animationId);
             
             document.getElementById('winnerText').textContent = message;
             document.getElementById('winnerMessage').classList.remove('hidden');
         }
 
         function animate() {
-            if (!gameRunning) return;
+            if (!gameState.gameRunning) return;
 
-            animationId = requestAnimationFrame(animate);
+            gameState.animationId = requestAnimationFrame(animate);
 
             handleInput();
             updateBall();
             updateParticles();
 
             // Rotate ball for visual effect
-            ball.rotation.x += 0.05;
-            ball.rotation.z += 0.05;
+            gameState.ball.rotation.x += 0.05;
+            gameState.ball.rotation.z += 0.05;
 
-            // Update controls for smooth camera movement
-            controls.update();
+            // Update camera controls
+            gameState.controls.update();
 
-            renderer.render(scene, camera);
+            gameState.renderer.render(gameState.scene, gameState.camera);
         }
 
         function onWindowResize() {
+            const { camera, renderer } = gameState;
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         }
 
-        // Input handling
-        const keys = {};
+        function setupEventListeners() {
+            // Keyboard events
+            document.addEventListener('keydown', (e) => {
+                gameState.keys[e.key] = true;
+                
+                if (e.key === 'Escape' && gameState.gameRunning) {
+                    returnToMenu();
+                }
+            });
 
-        document.addEventListener('keydown', (e) => {
-            keys[e.key] = true;
-            
-            if (e.key === 'Escape' && gameRunning) {
-                returnToMenu();
-            }
-        });
+            document.addEventListener('keyup', (e) => {
+                gameState.keys[e.key] = false;
+            });
 
-        document.addEventListener('keyup', (e) => {
-            keys[e.key] = false;
-        });
+            // Window resize
+            window.addEventListener('resize', onWindowResize, false);
+        }
 
         function startGame(mode) {
-            gameMode = mode;
-            gameRunning = true;
-            score1 = 0;
-            score2 = 0;
+            if (!gameState.isInitialized) {
+                console.warn('Game not initialized yet');
+                return;
+            }
+
+            gameState.gameMode = mode;
+            gameState.gameRunning = true;
+            gameState.score1 = 0;
+            gameState.score2 = 0;
             updateScore();
 
             // Update UI
-            document.getElementById('menu').classList.add('hidden');
-            document.getElementById('scoreBoard').classList.remove('hidden');
-            document.getElementById('controlsInfo').classList.remove('hidden');
-            document.getElementById('winnerMessage').classList.add('hidden');
+            toggleUIElements(true);
 
-            if (mode === 'pvc') {
-                document.querySelector('#player2ScoreItem div:first-child').textContent = 'PC';
-                document.getElementById('player2Controls').textContent = 'PC controls automatically';
-            } else {
-                document.querySelector('#player2ScoreItem div:first-child').textContent = 'PLAYER 2';
-                document.getElementById('player2Controls').textContent = 'Player 2: ↑ (up) / ↓ (down)';
-            }
+            // Configure player 2 display
+            configurePlayer2Display(mode);
 
             resetBall();
             animate();
         }
 
-        function returnToMenu() {
-            gameRunning = false;
-            cancelAnimationFrame(animationId);
-            
-            document.getElementById('menu').classList.remove('hidden');
-            document.getElementById('scoreBoard').classList.add('hidden');
-            document.getElementById('controlsInfo').classList.add('hidden');
+        function toggleUIElements(isPlaying) {
+            document.getElementById('menu').classList.toggle('hidden', isPlaying);
+            document.getElementById('scoreBoard').classList.toggle('hidden', !isPlaying);
+            document.getElementById('controlsInfo').classList.toggle('hidden', !isPlaying);
             document.getElementById('winnerMessage').classList.add('hidden');
         }
 
-        // Initialize and start
-        init();
+        function configurePlayer2Display(mode) {
+            const player2Label = document.querySelector('#player2ScoreItem div:first-child');
+            const player2Controls = document.getElementById('player2Controls');
+
+            if (mode === 'pvc') {
+                player2Label.textContent = 'PC';
+                player2Controls.textContent = 'PC controls automatically';
+            } else {
+                player2Label.textContent = 'PLAYER 2';
+                player2Controls.textContent = 'Player 2: ↑ (up) / ↓ (down)';
+            }
+        }
+
+        function returnToMenu() {
+            gameState.gameRunning = false;
+            cancelAnimationFrame(gameState.animationId);
+            
+            toggleUIElements(false);
+        }
+
+        // Initialize game when DOM is ready
+        document.addEventListener('DOMContentLoaded', init);
     </script>
 </body>
 </html>
